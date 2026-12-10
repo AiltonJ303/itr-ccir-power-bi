@@ -1,0 +1,253 @@
+// =============================================================================
+// CCIR measures (FATO_CCIR_VALORES / DIM_IMOVEL_CCIR)  ·  34 measures
+// Values by year, year-over-year comparison, share of total, colors and the
+// texts used in tooltips and in the property history page (drill-through).
+// =============================================================================
+
+// ============================================================ base values
+Valor Pago CCIR =
+SUM ( FATO_CCIR_VALORES[VALOR_PAGO_CCIR] )
+
+// Despite the name, returns the value of the LATEST year in the current
+// context (MAX(Ano)), not the sum of all years. That is what the KPI card needs.
+Total Pago CCIR =
+VAR AnoReferencia = MAX ( FATO_CCIR_VALORES[Ano] )
+RETURN
+    CALCULATE (
+        [Valor Pago CCIR],
+        REMOVEFILTERS ( FATO_CCIR_VALORES[Ano] ),
+        FATO_CCIR_VALORES[Ano] = AnoReferencia
+    )
+
+// Same result as [Total Pago CCIR] (kept for compatibility with visuals).
+Total Pago Ano Referência CCIR =
+VAR AnoReferencia = MAX ( FATO_CCIR_VALORES[Ano] )
+RETURN
+    CALCULATE (
+        [Total Pago CCIR],
+        REMOVEFILTERS ( FATO_CCIR_VALORES[Ano] ),
+        FATO_CCIR_VALORES[Ano] = AnoReferencia
+    )
+
+Total Pago Ano Anterior CCIR =
+VAR AnoReferencia = MAX ( FATO_CCIR_VALORES[Ano] )
+VAR AnoAnterior = AnoReferencia - 1
+RETURN
+    CALCULATE (
+        [Total Pago CCIR],
+        REMOVEFILTERS ( FATO_CCIR_VALORES[Ano] ),
+        FATO_CCIR_VALORES[Ano] = AnoAnterior
+    )
+
+Total Imóveis CCIR =
+DISTINCTCOUNT ( DIM_IMOVEL_CCIR[ID_IMOVEL_CCIR] )
+
+// Sums the area of each distinct property once (no double counting).
+Área Total CCIR =
+SUMX (
+    VALUES ( DIM_IMOVEL_CCIR[ID_IMOVEL_CCIR] ),
+    CALCULATE ( MAX ( DIM_IMOVEL_CCIR[ÁREA (HA)] ) )
+)
+
+// ============================================================ comparison
+Diferença Anual CCIR =
+VAR ValorAtual = [Total Pago CCIR]
+VAR ValorAnterior = [Total Pago Ano Anterior CCIR]
+RETURN
+    IF ( ISBLANK ( ValorAnterior ), BLANK (), ValorAtual - ValorAnterior )
+
+Variação Anual CCIR =
+VAR ValorAtual = [Total Pago CCIR]
+VAR ValorAnterior = [Total Pago Ano Anterior CCIR]
+RETURN
+    IF (
+        ISBLANK ( ValorAnterior ) || ValorAnterior = 0,
+        BLANK (),
+        DIVIDE ( ValorAtual - ValorAnterior, ValorAnterior )
+    )
+
+Resumo Variação CCIR =
+VAR Diferenca = [Diferença Anual CCIR]
+VAR AnoReferencia = MAX ( FATO_CCIR_VALORES[Ano] )
+VAR AnoAnterior = AnoReferencia - 1
+RETURN
+    SWITCH (
+        TRUE (),
+        ISBLANK ( Diferenca ), "Sem histórico anterior",
+        Diferenca < 0,
+            "▼ R$ " & FORMAT ( ABS ( Diferenca ), "#,##0.00" ) & " a menos que " & AnoAnterior,
+        Diferenca > 0,
+            "▲ R$ " & FORMAT ( Diferenca, "#,##0.00" ) & " a mais que " & AnoAnterior,
+        "Sem alteração em relação a " & AnoAnterior
+    )
+
+Título Comparativo CCIR =
+VAR AnoAtual = MAX ( FATO_CCIR_VALORES[Ano] )
+VAR AnoAnterior = AnoAtual - 1
+RETURN
+    "Comparativo " & AnoAnterior & " x " & AnoAtual
+
+// ============================================================ share of total
+// Removes the owner and property filters to get the denominator.
+Participação no Total CCIR =
+DIVIDE (
+    [Total Pago CCIR],
+    CALCULATE (
+        [Total Pago CCIR],
+        REMOVEFILTERS ( DIM_IMOVEL_CCIR[PROPRIETÁRIA REAL] ),
+        REMOVEFILTERS ( DIM_IMOVEL_CCIR[Imóvel / Matrícula CCIR] )
+    )
+)
+
+Participação Pagamento UF CCIR =
+DIVIDE (
+    [Total Pago CCIR],
+    CALCULATE ( [Total Pago CCIR], REMOVEFILTERS ( DIM_IMOVEL_CCIR[UF] ) )
+)
+
+// ============================================================ colors
+// One color per state (UF) on the map.
+Cor UF CCIR =
+VAR UFSelecionada = SELECTEDVALUE ( DIM_IMOVEL_CCIR[UF] )
+RETURN
+    SWITCH (
+        UFSelecionada,
+        "MG", "#009640",
+        "GO", "#ACE26C",
+        "SP", "#267EA0",
+        "SC", "#0F5977",
+        "RS", "#28AB63",
+        "PE", "#E94559",
+        "#ACE26C"
+    )
+
+// Down = green, up = red (it is a cost).
+Cor Variação CCIR =
+VAR Diferenca = [Diferença Anual CCIR]
+RETURN
+    SWITCH (
+        TRUE (),
+        ISBLANK ( Diferenca ), "#808080",
+        Diferenca < 0, "#28AB63",
+        Diferenca > 0, "#E94559",
+        "#ACE26C"
+    )
+
+// ============================================================ tooltip texts
+Ano Tooltip CCIR =
+VAR AnoSelecionado = SELECTEDVALUE ( FATO_CCIR_VALORES[Ano] )
+RETURN
+    IF ( ISBLANK ( AnoSelecionado ), "Todos os anos", "Ano: " & AnoSelecionado )
+
+Imóvel Tooltip CCIR =
+SELECTEDVALUE ( DIM_IMOVEL_CCIR[Imóvel / Matrícula CCIR], "Imóvel" )
+
+Proprietária Tooltip CCIR =
+SELECTEDVALUE ( DIM_IMOVEL_CCIR[PROPRIETÁRIA REAL], "Proprietária" )
+
+// Shows the property name when one property is selected, otherwise the owner.
+Item Selecionado Tooltip CCIR =
+VAR EhImovel = ISFILTERED ( DIM_IMOVEL_CCIR[Imóvel / Matrícula CCIR] )
+VAR NomeImovel = SELECTEDVALUE ( DIM_IMOVEL_CCIR[IMÓVEL] )
+VAR Proprietaria = SELECTEDVALUE ( DIM_IMOVEL_CCIR[PROPRIETÁRIA REAL] )
+RETURN
+    IF ( EhImovel, NomeImovel, COALESCE ( Proprietaria, "Detalhamento CCIR" ) )
+
+Matrícula Tooltip CCIR =
+VAR EhImovel = ISFILTERED ( DIM_IMOVEL_CCIR[Imóvel / Matrícula CCIR] )
+VAR Matricula = SELECTEDVALUE ( DIM_IMOVEL_CCIR[MATRÍCULA] )
+VAR MatriculaValida =
+    NOT ISBLANK ( Matricula ) && TRIM ( Matricula ) <> "" && TRIM ( Matricula ) <> "-"
+RETURN
+    IF (
+        EhImovel,
+        IF ( MatriculaValida, "Matrícula: " & Matricula, "Matrícula não informada" ),
+        ""
+    )
+
+Participação Tooltip CCIR =
+VAR Participacao = [Participação no Total CCIR]
+RETURN
+    IF ( ISBLANK ( Participacao ), "—", FORMAT ( Participacao, "0.0%" ) & " do total" )
+
+// ---- territorial (map) tooltips
+Local Tooltip Territorial CCIR =
+VAR Municipio = SELECTEDVALUE ( DIM_IMOVEL_CCIR[MUNICÍPIO] )
+VAR UF = SELECTEDVALUE ( DIM_IMOVEL_CCIR[UF] )
+RETURN
+    SWITCH (
+        TRUE (),
+        NOT ISBLANK ( Municipio ), Municipio & " - " & UF,
+        NOT ISBLANK ( UF ), UF & " - Visão estadual",
+        "Localização"
+    )
+
+Imóveis Tooltip Territorial CCIR =
+VAR Quantidade = [Total Imóveis CCIR]
+RETURN
+    FORMAT ( Quantidade, "#,##0" ) & IF ( Quantidade = 1, " imóvel", " imóveis" )
+
+Área Tooltip Territorial CCIR =
+VAR AreaTotal = [Área Total CCIR]
+RETURN
+    FORMAT ( AreaTotal, "#,##0.00" ) & " ha"
+
+Pagamento Tooltip Territorial CCIR =
+VAR AnoSelecionado = SELECTEDVALUE ( FATO_CCIR_VALORES[Ano] )
+VAR ValorPago = [Total Pago CCIR]
+RETURN
+    IF (
+        ISBLANK ( ValorPago ),
+        "Sem pagamento",
+        "R$ " & FORMAT ( ValorPago, "#,##0.00" )
+            & IF ( NOT ISBLANK ( AnoSelecionado ), " em " & AnoSelecionado, "" )
+    )
+
+Participação Tooltip Territorial CCIR =
+VAR Percentual =
+    DIVIDE (
+        [Total Pago CCIR],
+        CALCULATE ( [Total Pago CCIR], REMOVEFILTERS ( DIM_IMOVEL_CCIR ) )
+    )
+RETURN
+    IF ( ISBLANK ( Percentual ), "—", FORMAT ( Percentual, "0.0%" ) & " do total" )
+
+// ============================================================ property history page
+Identificação Histórico CCIR =
+VAR NomeImovel = SELECTEDVALUE ( DIM_IMOVEL_CCIR[IMÓVEL] )
+VAR Matricula = SELECTEDVALUE ( DIM_IMOVEL_CCIR[MATRÍCULA] )
+VAR MatriculaValida =
+    NOT ISBLANK ( Matricula ) && TRIM ( Matricula ) <> "" && TRIM ( Matricula ) <> "-"
+RETURN
+    IF (
+        ISBLANK ( NomeImovel ),
+        "Histórico do Imóvel",
+        NomeImovel & IF ( MatriculaValida, " | Mat.: " & Matricula, "" )
+    )
+
+Info Proprietária CCIR =
+COALESCE ( SELECTEDVALUE ( DIM_IMOVEL_CCIR[PROPRIETÁRIA REAL] ), "—" )
+
+Info Empresa Pagadora CCIR =
+COALESCE ( SELECTEDVALUE ( DIM_IMOVEL_CCIR[EMPRESA PAGADORA] ), "—" )
+
+Info Empresa Cadastrada CCIR =
+COALESCE ( SELECTEDVALUE ( DIM_IMOVEL_CCIR[EMPRESA CADASTRADA] ), "—" )
+
+Info CNPJ CCIR =
+COALESCE ( SELECTEDVALUE ( DIM_IMOVEL_CCIR[CNPJ CADASTRO] ), "—" )
+
+Info Código Rural CCIR =
+COALESCE ( SELECTEDVALUE ( DIM_IMOVEL_CCIR[CÓDIGO DO IMÓVEL RURAL] ), "—" )
+
+Info Estabelecimento CCIR =
+COALESCE ( SELECTEDVALUE ( DIM_IMOVEL_CCIR[ESTAB] ), "—" )
+
+Info Natureza Jurídica CCIR =
+COALESCE ( SELECTEDVALUE ( DIM_IMOVEL_CCIR[NATUREZA JURÍDICA] ), "—" )
+
+Info Município UF CCIR =
+VAR Municipio = SELECTEDVALUE ( DIM_IMOVEL_CCIR[MUNICÍPIO] )
+VAR UF = SELECTEDVALUE ( DIM_IMOVEL_CCIR[UF] )
+RETURN
+    IF ( ISBLANK ( Municipio ), "—", Municipio & " - " & UF )

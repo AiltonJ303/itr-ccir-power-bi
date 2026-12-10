@@ -1,0 +1,53 @@
+// =============================================================================
+// Calculated table and calculated columns
+// =============================================================================
+
+// -----------------------------------------------------------------------------
+// _Tabela_Cotas_ITR  (calculated table)
+// EN: ITR due dates. The first installment (or single payment) is due on
+//     Sep 30; the tax can be split into up to 4 installments. Dates are public
+//     (set every year by the Brazilian Federal Revenue).
+//     Yearly rollover: add the 4 rows of the new year.
+//     Note: the dates are typed as text dd/mm/yyyy and depend on the file's
+//     pt-BR regional settings.
+// -----------------------------------------------------------------------------
+_Tabela_Cotas_ITR =
+DATATABLE (
+    "Ano", INTEGER,
+    "Cota", INTEGER,
+    "Data_Vencimento", DATETIME,
+    {
+        { 2025, 1, "30/09/2025" },
+        { 2025, 2, "28/11/2025" },
+        { 2025, 3, "30/01/2026" },
+        { 2025, 4, "31/03/2026" },
+        { 2026, 1, "30/09/2026" },
+        { 2026, 2, "27/11/2026" },
+        { 2026, 3, "29/01/2027" },
+        { 2026, 4, "31/03/2027" }
+    }
+)
+
+// -----------------------------------------------------------------------------
+// DIM_IMOVEL_ITR[Cidade_UF]  (calculated column) - used by [Card Cidade UF]
+// -----------------------------------------------------------------------------
+Cidade_UF =
+DIM_IMOVEL_ITR[Cidade] & " - " & DIM_IMOVEL_ITR[UF]
+
+// -----------------------------------------------------------------------------
+// DIM_IMOVEL_CCIR[Imóvel / Matrícula CCIR]  (calculated column)
+// EN: "PROPERTY | registration" label used in tooltips and in the property
+//     history page. ISFILTERED on this column = one property is selected.
+// -----------------------------------------------------------------------------
+Imóvel / Matrícula CCIR =
+VAR NomeImovel = DIM_IMOVEL_CCIR[IMÓVEL]
+VAR Matricula  = DIM_IMOVEL_CCIR[MATRÍCULA]
+RETURN
+    NomeImovel
+        & IF (
+            NOT ISBLANK ( Matricula )
+                && Matricula <> "-"
+                && Matricula <> "",
+            " | " & Matricula,
+            ""
+        )

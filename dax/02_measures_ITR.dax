@@ -1,0 +1,118 @@
+// =============================================================================
+// ITR measures (FATO_ITR / DIM_IMOVEL_ITR / DIM_CALENDARIO_ITR)
+// + deadline measures (_Tabela_Cotas_ITR)
+// =============================================================================
+
+// ---------------------------------------------------------------- values
+Total ITR =
+SUM ( FATO_ITR[Valor_ITR] )
+// Sums every property. The "considered" filter is applied in [Qtde de Imóveis].
+
+Total ITR Ano Anterior =
+VAR AnoRef = SELECTEDVALUE ( DIM_CALENDARIO_ITR[Ano] )
+RETURN
+    COALESCE (
+        CALCULATE (
+            [Total ITR],
+            REMOVEFILTERS ( DIM_CALENDARIO_ITR ),
+            DIM_CALENDARIO_ITR[Ano] = AnoRef - 1
+        ),
+        0
+    )
+
+// Year-over-year growth as text with an arrow, for a KPI card.
+// With no year selected, it uses the latest year in the data.
+Crescimento Anual % Seta =
+VAR AnoSel = SELECTEDVALUE ( DIM_CALENDARIO_ITR[Ano] )
+VAR AnoRef =
+    IF (
+        ISBLANK ( AnoSel ),
+        CALCULATE ( MAX ( FATO_ITR[Ano] ), ALLSELECTED ( DIM_CALENDARIO_ITR ) ),
+        AnoSel
+    )
+VAR ValorAtual =
+    CALCULATE ( [Total ITR], REMOVEFILTERS ( DIM_CALENDARIO_ITR ), DIM_CALENDARIO_ITR[Ano] = AnoRef )
+VAR ValorAnterior =
+    CALCULATE ( [Total ITR], REMOVEFILTERS ( DIM_CALENDARIO_ITR ), DIM_CALENDARIO_ITR[Ano] = AnoRef - 1 )
+VAR Crescimento = DIVIDE ( ValorAtual - ValorAnterior, ValorAnterior )
+VAR Seta =
+    IF (
+        ISBLANK ( Crescimento ), "",
+        IF ( Crescimento > 0, "▲ ", IF ( Crescimento < 0, "▼ ", "● " ) )
+    )
+RETURN
+    IF (
+        ISBLANK ( Crescimento ),
+        "-",
+        Seta & FORMAT ( Crescimento, "+0.00%;-0.00%;0.00%" )
+    )
+
+// Conditional formatting color for the growth card.
+// For a tax, going UP is bad (red) and going DOWN is good (green).
+Cor Crescimento =
+VAR AnoSel = SELECTEDVALUE ( DIM_CALENDARIO_ITR[Ano] )
+VAR AnoRef =
+    IF (
+        ISBLANK ( AnoSel ),
+        CALCULATE ( MAX ( FATO_ITR[Ano] ), ALLSELECTED ( DIM_CALENDARIO_ITR ) ),
+        AnoSel
+    )
+VAR ValorAtual =
+    CALCULATE ( [Total ITR], REMOVEFILTERS ( DIM_CALENDARIO_ITR ), DIM_CALENDARIO_ITR[Ano] = AnoRef )
+VAR ValorAnterior =
+    CALCULATE ( [Total ITR], REMOVEFILTERS ( DIM_CALENDARIO_ITR ), DIM_CALENDARIO_ITR[Ano] = AnoRef - 1 )
+VAR Crescimento = DIVIDE ( ValorAtual - ValorAnterior, ValorAnterior )
+RETURN
+    SWITCH (
+        TRUE (),
+        ISBLANK ( Crescimento ), "#808080",
+        Crescimento > 0, "#E81123",
+        Crescimento < 0, "#00A651",
+        "#808080"
+    )
+
+// Counts only properties flagged CONSIDERAR ITR = "SIM"
+// (third-party, sold and urban properties are excluded).
+Qtde de Imóveis =
+CALCULATE (
+    DISTINCTCOUNT ( DIM_IMOVEL_ITR[ID_IMOVEL_ITR] ),
+    DIM_IMOVEL_ITR[CONSIDERAR ITR] = "SIM"
+)
+
+// ---------------------------------------------------------------- context cards
+Card Cidade UF =
+COALESCE ( SELECTEDVALUE ( DIM_IMOVEL_ITR[Cidade_UF] ), "Múltiplas cidades" )
+
+Card Proprietário =
+COALESCE ( SELECTEDVALUE ( DIM_IMOVEL_ITR[PROPRIETÁRIO REAL] ), "Múltiplos proprietários" )
+
+// ---------------------------------------------------------------- deadlines
+// Always Sep 30 (annual deadline). After Sep 30 it points to next year.
+Data_Proxima_Cota =
+VAR Hoje = TODAY ()
+VAR AnoPrazo =
+    IF ( Hoje > DATE ( YEAR ( Hoje ), 9, 30 ), YEAR ( Hoje ) + 1, YEAR ( Hoje ) )
+RETURN
+    DATE ( AnoPrazo, 9, 30 )
+
+Dias_Proxima_Cota =
+DATEDIFF ( TODAY (), [Data_Proxima_Cota], DAY )
+
+// 1 = overdue, 2 = due within 30 days, 3 = more than 30 days (card color)
+Status_Cor_Num =
+SWITCH (
+    TRUE (),
+    [Dias_Proxima_Cota] < 0, 1,
+    [Dias_Proxima_Cota] <= 30, 2,
+    3
+)
+
+// Next pending installment of the current year.
+// Known limitation: from January to March the pending installments 3 and 4
+// belong to the PREVIOUS tax year, so this measure returns blank then.
+Cota_Proxima_Num =
+CALCULATE (
+    MIN ( _Tabela_Cotas_ITR[Cota] ),
+    _Tabela_Cotas_ITR[Data_Vencimento] >= TODAY (),
+    _Tabela_Cotas_ITR[Ano] = YEAR ( TODAY () )
+)

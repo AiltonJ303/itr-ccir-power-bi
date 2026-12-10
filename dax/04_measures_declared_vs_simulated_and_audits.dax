@@ -1,0 +1,45 @@
+// =============================================================================
+// Declared x Simulated (ITR_RESUMO_VTN)  ·  Tax audits (FATO_FISCALIZACAO)
+// =============================================================================
+
+// ============================================================ declared x simulated
+// Declared = what the company actually declared and paid.
+// Simulated = the same property recalculated with the reference land value.
+// Only rows marked "Comparável" in Power Query are used on the simulated side.
+
+Valor Declarado Pago =
+SUM ( 'ITR_RESUMO_VTN'[ITR Declarado] )
+// Includes ALL rows (also non-comparable ones and "Só no RESUMO").
+
+Valor Simulado =
+SUM ( ITR_RESUMO_VTN[ITR Simulado Comparável] )
+
+Diferença Pago x Simulado =
+[Valor Declarado Pago] - [Valor Simulado]
+// Known caveat: declared uses all rows, simulated only comparable ones.
+// For a strict like-for-like difference, use ITR_RESUMO_VTN[ITR Declarado Comparável].
+
+ITR Declarado =
+COALESCE ( SUM ( 'ITR_RESUMO_VTN'[ITR Declarado] ), 0 )
+
+ITR VTN Simulado =
+COALESCE ( SUM ( 'ITR_RESUMO_VTN'[ITR Simulado Comparável] ), 0 )
+// Same as [Valor Declarado Pago] / [Valor Simulado], returning 0 instead of blank
+// (used by visuals that should show 0).
+
+// ============================================================ tax audits
+Total VR Pago =
+COALESCE (
+    SUMX ( FATO_FISCALIZACAO, VALUE ( FATO_FISCALIZACAO[VR PAGO] ) ),
+    0
+)
+// Note: VR PAGO is already a currency column, so VALUE() is not needed;
+// the chart measure below uses SUM directly.
+
+// The audit chart ignores the year and property slicers of the ITR pages.
+Total VR Pago Grafico =
+CALCULATE (
+    SUM ( FATO_FISCALIZACAO[VR PAGO] ),
+    REMOVEFILTERS ( DIM_CALENDARIO_ITR ),
+    REMOVEFILTERS ( DIM_IMOVEL_ITR )
+)
